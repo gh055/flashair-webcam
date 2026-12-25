@@ -31,6 +31,9 @@ def build_parser() -> argparse.ArgumentParser:
     get_parser.add_argument("--out-dir", default="./pulled", help="Local output directory (default: ./pulled)")
     get_parser.add_argument("--keep", action="store_true", help="Do not delete files from the card after downloading")
 
+    delete_parser = subparsers.add_parser("delete", help="Delete specified files from the card")
+    delete_parser.add_argument("filenames", nargs="+", help="Filename, relative path, full card path, or glob pattern")
+
     return parser
 
 
@@ -57,6 +60,13 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out_dir,
             recursive=not args.flat,
             keep=args.keep,
+        )
+
+    elif args.command == "delete":
+        return ops.delete_files(
+            filenames=args.filenames,
+            directory=args.dir,
+            recursive=not args.flat,
         )
     
     else:

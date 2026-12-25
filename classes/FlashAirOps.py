@@ -10,6 +10,7 @@ import fnmatch
 from pathlib import Path
 import sys
 from typing import Iterable
+from collections.abc import Callable
 
 from classes.FlashAirClient import FlashAirClient
 from classes.FlashAirEntry import FlashAirEntry
@@ -31,6 +32,47 @@ class FlashAirOps:
 
         if not self.quiet:
             print(*args, **kwargs)
+
+
+    def _relative_remote_path(
+        self,
+        remote_path: str, 
+        directory: str
+    ) -> str:
+    
+        rel_path = remote_path.lstrip("/")
+        if directory != "/":
+            prefix = directory.strip("/") + "/"
+            if rel_path.startswith(prefix):
+                rel_path = rel_path[len(prefix):]
+        return rel_path
+
+
+    def _run_on_targets(
+        self,
+        filenames: list[str],
+        directory: str,
+        recursive: bool,
+        action: Callable[[object, str], None],
+    ) -> int:
+        all_files = self.client.walk_files(directory, recursive=recursive)
+        targets = self._match_targets(all_files, filenames)
+
+        if not targets:
+            self._print("No matching files found.", file=sys.stderr)
+            return 1
+
+        failures = 0
+        for entry in targets:
+            rel_path = self._relative_remote_path(entry.remote_path, directory)
+
+            try:
+                action(entry, rel_path)
+            except Exception as exc:
+                failures += 1
+                print(f"Error processing {entry.remote_path}: {exc}", file=sys.stderr)
+
+        return 1 if failures else 0
 
 
     def list_files(
@@ -61,35 +103,37 @@ class FlashAirOps:
     ) -> int:
 
         out_path = Path(out_dir)
-        all_files = self.client.walk_files(directory, recursive=recursive)
-        targets = self._match_targets(all_files, filenames)
 
-        if not targets:
-            self._print("No matching files found.", file=sys.stderr)
-            return 1
-
-        failures = 0
-        for entry in targets:
-            rel_path = entry.remote_path.lstrip("/")
-            if directory != "/":
-                prefix = directory.strip("/") + "/"
-                if rel_path.startswith(prefix):
-                    rel_path = rel_path[len(prefix):]
+        def _pull(entry, rel_path: str) -> None:
+            
             local_path = out_path / rel_path
+            self.client.download_file(
+                entry.remote_path,
+                local_path,
+                mtime=entry.timestamp_epoch(),
+            )
+            if keep:
+                self._print(f"Pulled {entry.remote_path} -> {local_path} (kept on card)")
+            else:
+                del_resp = self.client.delete_file(entry.remote_path)
+                self._print(f"Pulled {entry.remote_path} -> {local_path} | DEL: {del_resp}")
 
-            try:
-                self.client.download_file(entry.remote_path, local_path, mtime=entry.timestamp_epoch())
-                if keep:
-                    self._print(f"Pulled {entry.remote_path} -> {local_path} (kept on card)")
-                else:
-                    del_resp = self.client.delete_file(entry.remote_path)
-                    self._print(f"Pulled {entry.remote_path} -> {local_path} | DEL: {del_resp}")
+        return self._run_on_targets(filenames, directory, recursive, _pull)
 
-            except Exception as exc:
-                failures += 1
-                print(f"Error processing {entry.remote_path}: {exc}", file=sys.stderr)
 
-        return 1 if failures else 0
+    def delete_files(
+        self,
+        filenames: list[str],
+        directory: str = "/DCIM",
+        recursive: bool = True,
+    ) -> int:
+
+        def _delete(entry, _rel_path: str) -> None:
+
+            del_resp = self.client.delete_file(entry.remote_path)
+            self._print(f"Deleted {entry.remote_path} ({del_resp})")
+
+        return self._run_on_targets(filenames, directory, recursive, _delete)
 
 
     @staticmethod
