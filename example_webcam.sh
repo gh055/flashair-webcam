@@ -7,13 +7,13 @@
 set -euo pipefail
 
 # FlashAir card settings
-FLASHAIR_URL="http://192.168.2.6"
+FLASHAIR_URL="http://192.168.0.50"
 
 # Webcam image options
 WEBCAM_IMGWIDTH=1280
 WEBCAM_FONT="/usr/share/fonts/TTF/IBMPlexMono-Text.ttf"
 WEBCAM_FONTSIZE=24
-WEBCAM_LABEL="SCHMITTEN-TOURISMUS.CH"
+WEBCAM_LABEL="MY WEBCAM"
 
 # Webcam retrieval options
 SCRIPT_DIR="$HOME/webcam"
