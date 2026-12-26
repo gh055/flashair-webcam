@@ -102,7 +102,7 @@ def draw_high_contrast_text(
             font=font,
             fill=(255, 255, 255, 255),
             stroke_width=stroke_width,
-            stroke_fill=(0, 0, 0, 128),
+            stroke_fill=(0, 0, 0, 96),
         )
         y += h + line_spacing
 
@@ -123,6 +123,41 @@ def resize_to_width(image: Image.Image, target_width: int) -> Image.Image:
     return image.resize((target_width, target_height), resample=resample)
 
 
+def parse_crop_box(value: str) -> tuple[int, int, int, int]:
+
+    parts = [p.strip() for p in value.split(",")]
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError("Crop must be in 'x1,y1,x2,y2' format.")
+    try:
+        x1, y1, x2, y2 = (int(p) for p in parts)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Crop coordinates must be integers.") from exc
+
+    if x1 < 0 or y1 < 0:
+        raise argparse.ArgumentTypeError("Crop coordinates must be non-negative.")
+    if x2 <= x1 or y2 <= y1:
+        raise argparse.ArgumentTypeError("Crop box must satisfy x2 > x1 and y2 > y1.")
+
+    return (x1, y1, x2, y2)
+
+
+def crop_image(image: Image.Image, box: tuple[int, int, int, int]) -> Image.Image:
+
+    x1, y1, x2, y2 = box
+    clamped = (
+        min(x1, image.width),
+        min(y1, image.height),
+        min(x2, image.width),
+        min(y2, image.height),
+    )
+    if clamped[2] <= clamped[0] or clamped[3] <= clamped[1]:
+        raise ValueError(
+            f"Crop box {box} is outside image dimensions ({image.width}x{image.height})."
+        )
+
+    return image.crop(clamped)
+
+
 def get_file_creation_datetime(path: Path) -> datetime:
 
     stat = path.stat()
@@ -138,6 +173,7 @@ def main() -> None:
     parser.add_argument("input_jpg", type=Path)
     parser.add_argument("output_jpg", type=Path)
     parser.add_argument("--width", type=int, default=1280, help="Downsize input image to this width while preserving aspect ratio (default: 1280)")
+    parser.add_argument("--crop", type=parse_crop_box, default=None, help="Optional crop box 'x1,y1,x2,y2' (origin: upper-left) applied before downsizing")
     parser.add_argument("--mask", type=Path, default=None, help="Optional B/W or alpha mask matching image dimensions; omit to skip blurring")
     parser.add_argument("--label", default="WEBCAM", help="Static/dynamic station text")
     parser.add_argument("--timestamp", default=None, help="ISO or custom timestamp; defaults to now UTC")
@@ -170,9 +206,14 @@ def main() -> None:
             
         with Image.open(args.input_jpg) as img:
 
-            # 1. Downsize input first (preserving aspect ratio)
+            # Load the image
             img.load()
-            processed = resize_to_width(img, args.width)
+
+            # 1. Optional crop (origin = upper-left) before downsizing
+            working = crop_image(img, args.crop) if args.crop is not None else img
+
+            # 2. Downsize input (preserving aspect ratio)
+            processed = resize_to_width(working, args.width)
 
             # 2. Optional masked foreground blur
             if args.mask is not None:
